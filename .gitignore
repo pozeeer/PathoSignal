@@ -1,0 +1,14 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+.vscode/
+*.log
+appsettings.Development.json
+
+# macOS
+.DS_Store
+
+# JetBrains Rider
+.idea/

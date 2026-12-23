@@ -1,0 +1,194 @@
+@page "/regions"
+@inject RegionService RegionService
+
+@*
+    COMPLETE EXAMPLE PAGE - every other CRUD page follows this layout:
+      1. message box (success / error)
+      2. search box + "Add" button            -> LIST with filtering (LINQ in the service)
+      3. form (shown only while adding/editing) -> CREATE / EDIT with validation
+      4. table with Edit / Delete buttons
+      5. delete confirmation                  -> DELETE (service blocks it if related rows exist)
+*@
+
+<PageTitle>Regions</PageTitle>
+
+<h3>Regions</h3>
+
+@if (message is not null)
+{
+    <div class="alert alert-@messageType alert-dismissible">
+        @message
+        <button type="button" class="btn-close" @onclick="() => message = null"></button>
+    </div>
+}
+
+<div class="d-flex gap-2 mb-3">
+    <input class="form-control" placeholder="Search by city or district..."
+           @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
+    <button class="btn btn-primary text-nowrap" @onclick="StartCreate">+ Add region</button>
+</div>
+
+@if (editing is not null)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5 class="card-title">@(editing.RegionID == 0 ? "Add region" : $"Edit region #{editing.RegionID}")</h5>
+
+            <EditForm Model="editing" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label">City *</label>
+                        <InputText class="form-control" @bind-Value="editing.City" />
+                        <ValidationMessage For="() => editing.City" />
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">District *</label>
+                        <InputText class="form-control" @bind-Value="editing.District" />
+                        <ValidationMessage For="() => editing.District" />
+                    </div>
+                </div>
+
+                <div class="mt-3">
+                    <button type="submit" class="btn btn-success">Save</button>
+                    <button type="button" class="btn btn-secondary" @onclick="() => editing = null">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@if (toDelete is not null)
+{
+    <div class="alert alert-warning d-flex align-items-center gap-2">
+        <span class="me-auto">Delete region <b>@toDelete.DisplayName</b>?</span>
+        <button class="btn btn-danger btn-sm" @onclick="DeleteAsync">Yes, delete</button>
+        <button class="btn btn-secondary btn-sm" @onclick="() => toDelete = null">Cancel</button>
+    </div>
+}
+
+@if (regions is null)
+{
+    <p>Loading...</p>
+}
+else if (regions.Count == 0)
+{
+    <p>No regions found.</p>
+}
+else
+{
+    <table class="table table-striped table-hover align-middle">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>City</th>
+                <th>District</th>
+                <th>Last updated (UTC)</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var r in regions)
+            {
+                <tr>
+                    <td>@r.RegionID</td>
+                    <td>@r.City</td>
+                    <td>@r.District</td>
+                    <td>@r.UpdatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEditAsync(r.RegionID)">Edit</button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => toDelete = r">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="text-muted small">@regions.Count record(s)</p>
+}
+
+@code {
+    private List<Region>? regions;
+    private string search = "";
+    private Region? editing;     // not null while the form is open
+    private Region? toDelete;    // not null while the delete confirmation is shown
+    private string? message;
+    private string messageType = "info";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            regions = await RegionService.GetAllAsync(search);
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void StartCreate()
+    {
+        editing = new Region();
+        toDelete = null;
+        message = null;
+    }
+
+    private async Task StartEditAsync(int id)
+    {
+        editing = await RegionService.GetByIdAsync(id);
+        toDelete = null;
+        message = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            if (editing!.RegionID == 0)
+                await RegionService.CreateAsync(editing);
+            else
+                await RegionService.UpdateAsync(editing);
+
+            Show("Region saved.", "success");
+            editing = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            var error = await RegionService.DeleteAsync(toDelete!.RegionID);
+            if (error is null)
+                Show("Region deleted.", "success");
+            else
+                Show(error, "danger");
+
+            toDelete = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Show(string text, string type)
+    {
+        message = text;
+        messageType = type;
+    }
+
+    // DbUpdateException hides the real SQL Server message (CHECK, FK, UNIQUE, trigger) in InnerException.
+    private void ShowError(Exception ex) =>
+        Show(ex is DbUpdateException { InnerException: not null } dbEx ? dbEx.InnerException.Message : ex.Message, "danger");
+}

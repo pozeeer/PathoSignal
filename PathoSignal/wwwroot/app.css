@@ -1,0 +1,81 @@
+html, body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f6f7f9;
+}
+
+.app-shell {
+    display: flex;
+    min-height: 100vh;
+}
+
+.app-sidebar {
+    width: 230px;
+    flex-shrink: 0;
+    background: #1f2d3d;
+    padding: 1rem 0.75rem;
+}
+
+.app-sidebar .brand {
+    color: #fff;
+    font-weight: 700;
+    font-size: 1.25rem;
+    padding: 0 0.5rem 0.75rem;
+}
+
+.app-sidebar .nav-section {
+    color: #8ea0b4;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 0.9rem 0.5rem 0.25rem;
+}
+
+.app-sidebar .nav-link {
+    color: #d5dde6;
+    border-radius: 6px;
+    padding: 0.35rem 0.5rem;
+}
+
+.app-sidebar .nav-link:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+}
+
+.app-sidebar .nav-link.active {
+    background: #2f6fed;
+    color: #fff;
+}
+
+.app-main {
+    flex-grow: 1;
+    padding: 1.5rem 2rem;
+    min-width: 0;
+}
+
+.validation-message {
+    color: #dc3545;
+    font-size: 0.875rem;
+}
+
+.invalid {
+    border-color: #dc3545;
+}
+
+#blazor-error-ui {
+    background: #ffe9a8;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem 0.7rem 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 1000;
+}
+
+#blazor-error-ui .dismiss {
+    cursor: pointer;
+    position: absolute;
+    right: 0.75rem;
+    top: 0.5rem;
+}
