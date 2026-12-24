@@ -1,11 +1,232 @@
 @page "/pathogens"
+@inject PathogenService PathogenService
 
 <PageTitle>Pathogens</PageTitle>
 
 <h3>Pathogens</h3>
 
-<div class="alert alert-secondary">
-    <b>TODO (Efe)</b> - build this page by copying <code>Regions.razor</code>.<br />
-    Uses: PathogenService<br />
-    Notes: Type dropdown (Bacteria/Virus); show GramType field for Bacteria, GenomeType for Virus.
+@if (message is not null)
+{
+    <div class="alert alert-@messageType alert-dismissible">
+        @message
+        <button type="button" class="btn-close" @onclick="() => message = null"></button>
+    </div>
+}
+
+<div class="d-flex gap-2 mb-3">
+    <input class="form-control" placeholder="Search by name..."
+           @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
+    <select class="form-select w-auto" @bind="typeFilter" @bind:after="LoadAsync">
+        <option value="">All types</option>
+        @foreach (var t in Pathogen.Types)
+        {
+            <option value="@t">@t</option>
+        }
+    </select>
+    <button class="btn btn-primary text-nowrap" @onclick="StartCreate">+ Add pathogen</button>
 </div>
+
+@if (editing is not null)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5 class="card-title">@(editing.PathogenID == 0 ? "Add pathogen" : $"Edit pathogen #{editing.PathogenID}")</h5>
+
+            <EditForm Model="editing" OnValidSubmit="SaveAsync">
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="row g-2">
+                    <div class="col-md-5">
+                        <label class="form-label">Name *</label>
+                        <InputText class="form-control" @bind-Value="editing.PathogenName" />
+                        <ValidationMessage For="() => editing.PathogenName" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Type *</label>
+                        <InputSelect class="form-select" @bind-Value="editing.PathogenType">
+                            @foreach (var t in Pathogen.Types)
+                            {
+                                <option value="@t">@t</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => editing.PathogenType" />
+                    </div>
+                    <div class="col-md-4">
+                        @* Specialization: only the field of the chosen subtype is shown *@
+                        @if (editing.PathogenType == "Bacteria")
+                        {
+                            <label class="form-label">Gram type</label>
+                            <select class="form-select" @bind="gramType">
+                                <option value="">-- not set --</option>
+                                @foreach (var g in Bacteria.GramTypes)
+                                {
+                                    <option value="@g">@g</option>
+                                }
+                            </select>
+                        }
+                        else
+                        {
+                            <label class="form-label">Genome type</label>
+                            <input class="form-control" maxlength="40" placeholder="e.g. ssRNA, dsDNA" @bind="genomeType" />
+                        }
+                    </div>
+                </div>
+
+                <div class="mt-3">
+                    <button type="submit" class="btn btn-success">Save</button>
+                    <button type="button" class="btn btn-secondary" @onclick="() => editing = null">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@if (toDelete is not null)
+{
+    <div class="alert alert-warning d-flex align-items-center gap-2">
+        <span class="me-auto">Delete pathogen <b>@toDelete.PathogenName</b>?</span>
+        <button class="btn btn-danger btn-sm" @onclick="DeleteAsync">Yes, delete</button>
+        <button class="btn btn-secondary btn-sm" @onclick="() => toDelete = null">Cancel</button>
+    </div>
+}
+
+@if (pathogens is null)
+{
+    <p>Loading...</p>
+}
+else if (pathogens.Count == 0)
+{
+    <p>No pathogens found.</p>
+}
+else
+{
+    <table class="table table-striped table-hover align-middle">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Gram type / Genome type</th>
+                <th>Last updated (UTC)</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var p in pathogens)
+            {
+                <tr>
+                    <td>@p.PathogenID</td>
+                    <td>@p.PathogenName</td>
+                    <td><span class="badge bg-@(p.PathogenType == "Bacteria" ? "primary" : "danger")">@p.PathogenType</span></td>
+                    <td>@(p.PathogenType == "Bacteria" ? p.Bacteria?.GramType : p.Virus?.GenomeType)</td>
+                    <td>@p.UpdatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEditAsync(p.PathogenID)">Edit</button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => toDelete = p">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="text-muted small">@pathogens.Count record(s)</p>
+}
+
+@code {
+    private List<Pathogen>? pathogens;
+    private string search = "";
+    private string typeFilter = "";
+    private Pathogen? editing;
+    private string? gramType;      // subtype field for Bacteria
+    private string? genomeType;    // subtype field for Virus
+    private Pathogen? toDelete;
+    private string? message;
+    private string messageType = "info";
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            pathogens = await PathogenService.GetAllAsync(search, string.IsNullOrEmpty(typeFilter) ? null : typeFilter);
+        }
+        catch (Exception ex)
+        {
+            pathogens ??= new();
+            ShowError(ex);
+        }
+    }
+
+    private void StartCreate()
+    {
+        editing = new Pathogen();
+        gramType = null;
+        genomeType = null;
+        toDelete = null;
+        message = null;
+    }
+
+    private async Task StartEditAsync(int id)
+    {
+        try
+        {
+            editing = await PathogenService.GetByIdAsync(id);
+            gramType = editing?.Bacteria?.GramType;
+            genomeType = editing?.Virus?.GenomeType;
+            toDelete = null;
+            message = null;
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            if (editing!.PathogenID == 0)
+                await PathogenService.CreateAsync(editing, gramType, genomeType);
+            else
+                await PathogenService.UpdateAsync(editing, gramType, genomeType);
+
+            Show("Pathogen saved.", "success");
+            editing = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            var error = await PathogenService.DeleteAsync(toDelete!.PathogenID);
+            if (error is null)
+                Show("Pathogen deleted.", "success");
+            else
+                Show(error, "danger");
+
+            toDelete = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Show(string text, string type)
+    {
+        message = text;
+        messageType = type;
+    }
+
+    private void ShowError(Exception ex) =>
+        Show(ex is DbUpdateException { InnerException: not null } dbEx ? dbEx.InnerException.Message : ex.Message, "danger");
+}
