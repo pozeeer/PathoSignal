@@ -1,11 +1,236 @@
 @page "/treatments"
+@inject TreatmentPlanService TreatmentPlanService
+@inject DiagnosisService DiagnosisService
 
 <PageTitle>Treatment Plans</PageTitle>
 
 <h3>Treatment Plans</h3>
 
-<div class="alert alert-secondary">
-    <b>TODO (Vladislav)</b> - build this page by copying <code>Regions.razor</code>.<br />
-    Uses: TreatmentPlanService (+ DiagnosisService for the dropdown)<br />
-    Notes: EndDate is optional; the model already validates EndDate >= StartDate.
+@if (message is not null)
+{
+    <div class="alert alert-@messageType alert-dismissible">
+        @message
+        <button type="button" class="btn-close" @onclick="() => message = null"></button>
+    </div>
+}
+
+<div class="d-flex gap-2 mb-3">
+    <input class="form-control" placeholder="Search by patient name or treatment details..."
+           @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
+    <button class="btn btn-primary text-nowrap" @onclick="StartCreate">+ Add treatment plan</button>
 </div>
+
+@if (editing is not null)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h5 class="card-title">@(editing.PlanID == 0 ? "Add treatment plan" : $"Edit treatment plan #{editing.PlanID}")</h5>
+
+            <EditForm Model="editing" OnValidSubmit="SaveAsync">
+                @* DataAnnotationsValidator also runs TreatmentPlan.Validate (EndDate >= StartDate) *@
+                <DataAnnotationsValidator />
+                <ValidationSummary />
+
+                <div class="row g-2">
+                    <div class="col-md-6">
+                        <label class="form-label">Diagnosis *</label>
+                        <InputSelect class="form-select" @bind-Value="editing.DiagnosisID">
+                            <option value="0">-- select diagnosis --</option>
+                            @foreach (var d in diagnoses)
+                            {
+                                <option value="@d.DiagnosisID">@d.DisplayName</option>
+                            }
+                        </InputSelect>
+                        <ValidationMessage For="() => editing.DiagnosisID" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">Start date *</label>
+                        <InputDate class="form-control" @bind-Value="editing.StartDate" />
+                        <ValidationMessage For="() => editing.StartDate" />
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label">End date (optional)</label>
+                        <InputDate class="form-control" @bind-Value="editing.EndDate" />
+                        <ValidationMessage For="() => editing.EndDate" />
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Treatment details *</label>
+                        <InputTextArea class="form-control" rows="3" @bind-Value="editing.TreatmentDetails" />
+                        <ValidationMessage For="() => editing.TreatmentDetails" />
+                    </div>
+                </div>
+
+                <div class="mt-3">
+                    <button type="submit" class="btn btn-success">Save</button>
+                    <button type="button" class="btn btn-secondary" @onclick="() => editing = null">Cancel</button>
+                </div>
+            </EditForm>
+        </div>
+    </div>
+}
+
+@if (toDelete is not null)
+{
+    <div class="alert alert-warning d-flex align-items-center gap-2">
+        <span class="me-auto">Delete treatment plan <b>#@toDelete.PlanID</b> for <b>@toDelete.Diagnosis?.Visit?.Patient?.FullName</b>?</span>
+        <button class="btn btn-danger btn-sm" @onclick="DeleteAsync">Yes, delete</button>
+        <button class="btn btn-secondary btn-sm" @onclick="() => toDelete = null">Cancel</button>
+    </div>
+}
+
+@if (plans is null)
+{
+    <p>Loading...</p>
+}
+else if (plans.Count == 0)
+{
+    <p>No treatment plans found.</p>
+}
+else
+{
+    <table class="table table-striped table-hover align-middle">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Patient</th>
+                <th>Pathogen</th>
+                <th>Diagnosis</th>
+                <th>Start</th>
+                <th>End</th>
+                <th>Treatment details</th>
+                <th>Last updated (UTC)</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var p in plans)
+            {
+                <tr>
+                    <td>@p.PlanID</td>
+                    <td>@p.Diagnosis?.Visit?.Patient?.FullName</td>
+                    <td>@p.Diagnosis?.Pathogen?.PathogenName</td>
+                    <td>#@p.DiagnosisID</td>
+                    <td>@p.StartDate.ToString("dd.MM.yyyy")</td>
+                    <td>@(p.EndDate?.ToString("dd.MM.yyyy") ?? "ongoing")</td>
+                    <td>@p.TreatmentDetails</td>
+                    <td>@p.UpdatedAt.ToString("dd.MM.yyyy HH:mm")</td>
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => StartEditAsync(p.PlanID)">Edit</button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => toDelete = p">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="text-muted small">@plans.Count record(s)</p>
+}
+
+@code {
+    private List<TreatmentPlan>? plans;
+    private List<Diagnosis> diagnoses = new();   // for the Diagnosis dropdown
+    private string search = "";
+    private TreatmentPlan? editing;     // not null while the form is open
+    private TreatmentPlan? toDelete;    // not null while the delete confirmation is shown
+    private string? message;
+    private string messageType = "info";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+        await LoadDropdownsAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            plans = await TreatmentPlanService.GetAllAsync(search);
+        }
+        catch (Exception ex)
+        {
+            plans ??= new();
+            ShowError(ex);
+        }
+    }
+
+    private async Task LoadDropdownsAsync()
+    {
+        try
+        {
+            diagnoses = await DiagnosisService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void StartCreate()
+    {
+        editing = new TreatmentPlan();
+        toDelete = null;
+        message = null;
+    }
+
+    private async Task StartEditAsync(int id)
+    {
+        try
+        {
+            editing = await TreatmentPlanService.GetByIdAsync(id);
+            toDelete = null;
+            message = null;
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            if (editing!.PlanID == 0)
+                await TreatmentPlanService.CreateAsync(editing);
+            else
+                await TreatmentPlanService.UpdateAsync(editing);
+
+            Show("Treatment plan saved.", "success");
+            editing = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private async Task DeleteAsync()
+    {
+        try
+        {
+            var error = await TreatmentPlanService.DeleteAsync(toDelete!.PlanID);
+            if (error is null)
+                Show("Treatment plan deleted.", "success");
+            else
+                Show(error, "danger");
+
+            toDelete = null;
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex);
+        }
+    }
+
+    private void Show(string text, string type)
+    {
+        message = text;
+        messageType = type;
+    }
+
+    // DbUpdateException hides the real SQL Server message (CHECK, FK, UNIQUE, trigger) in InnerException.
+    private void ShowError(Exception ex) =>
+        Show(ex is DbUpdateException { InnerException: not null } dbEx ? dbEx.InnerException.Message : ex.Message, "danger");
+}

@@ -59,11 +59,11 @@ PathoSignal/
 
 ### Vladislav – project skeleton ✅ + pages
 - [x] Project skeleton, models, DbContext, example Regions page/service, seed data
-- [ ] `Doctors.razor`
-- [ ] `MedicalVisits.razor` (dropdowns: patient, doctor)
-- [ ] `LabTests.razor` (status filter, status dropdown)
-- [ ] `Diagnoses.razor` (dropdowns: visit, pathogen)
-- [ ] `Treatments.razor` (dropdown: diagnosis)
+- [x] `Doctors.razor`
+- [x] `MedicalVisits.razor` (dropdowns: patient, doctor)
+- [x] `LabTests.razor` (status filter, status dropdown)
+- [x] `Diagnoses.razor` (dropdowns: visit, pathogen)
+- [x] `Treatments.razor` (dropdown: diagnosis)
 
 ### Yağmur – services + Patients page
 - [ ] `PatientService.cs`
