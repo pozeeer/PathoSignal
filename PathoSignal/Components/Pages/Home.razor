@@ -1,11 +1,98 @@
 @page "/"
+@inject DashboardService DashboardService
 
 <PageTitle>PathoSignal</PageTitle>
 
 <h3>PathoSignal</h3>
 <p class="lead">Infectious disease detection, treatment management and regional monitoring.</p>
 
-<div class="alert alert-secondary">
-    <b>TODO (Efe)</b> - Home page with statistics (course question: "Data grouping - describe the Home Page").<br />
-    Use <code>DashboardService</code>: totals (cards) + GroupBy queries (cases by city, bacteria vs virus, top symptoms) shown as tables or simple bars.
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+@if (totals is not null)
+{
+    <div class="row g-3 mb-4">
+        @Card("Patients", totals.Patients, "primary")
+        @Card("Visits", totals.Visits, "info")
+        @Card("Diagnoses", totals.Diagnoses, "danger")
+        @Card("Pending lab tests", totals.PendingLabTests, "warning")
+        @Card("Pending alerts", totals.PendingAlerts, "secondary")
+    </div>
+}
+
+<div class="row g-3">
+    <div class="col-lg-4">@Breakdown("Diagnoses by city", byCity)</div>
+    <div class="col-lg-4">@Breakdown("Bacteria vs Virus", byType)</div>
+    <div class="col-lg-4">@Breakdown("Top 5 symptoms", topSymptoms)</div>
 </div>
+
+@code {
+    private DashboardTotals? totals;
+    private List<CountItem> byCity = new();
+    private List<CountItem> byType = new();
+    private List<CountItem> topSymptoms = new();
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            totals = await DashboardService.GetTotalsAsync();
+            byCity = await DashboardService.GetCasesByCityAsync();
+            byType = await DashboardService.GetCasesByPathogenTypeAsync();
+            topSymptoms = await DashboardService.GetTopSymptomsAsync();
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+    }
+
+    private RenderFragment Card(string title, int value, string color) => __builder =>
+    {
+        <div class="col">
+            <div class="card border-@color h-100">
+                <div class="card-body">
+                    <div class="text-muted small">@title</div>
+                    <div class="fs-2 fw-bold text-@color">@value</div>
+                </div>
+            </div>
+        </div>
+    };
+
+    // A GroupBy result shown as a table with simple horizontal bars
+    private RenderFragment Breakdown(string title, List<CountItem> items) => __builder =>
+    {
+        var max = items.Count == 0 ? 1 : items.Max(i => i.Count);
+        <div class="card h-100">
+            <div class="card-body">
+                <h6 class="card-title">@title</h6>
+                @if (items.Count == 0)
+                {
+                    <p class="text-muted small mb-0">No data.</p>
+                }
+                else
+                {
+                    <table class="table table-sm mb-0 align-middle">
+                        <tbody>
+                            @foreach (var i in items)
+                            {
+                                <tr>
+                                    <td class="text-nowrap" style="width: 40%">@i.Label</td>
+                                    <td>
+                                        <div class="progress" style="height: 0.8rem">
+                                            <div class="progress-bar" style="width: @(100 * i.Count / max)%"></div>
+                                        </div>
+                                    </td>
+                                    <td class="text-end" style="width: 3rem">@i.Count</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </div>
+    };
+}
