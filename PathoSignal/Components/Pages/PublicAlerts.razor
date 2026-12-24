@@ -1,11 +1,90 @@
 @page "/public-alerts"
+@using PathoSignal.Data
+@inject IDbContextFactory<PathoSignalContext> DbFactory
+
+@*
+    Read-only page for residents. Reads the SQL view vw_PublicRegionalAlerts:
+    only approved + published alerts, no patient data.
+*@
 
 <PageTitle>Public Alerts</PageTitle>
 
 <h3>Public Alerts</h3>
+<p class="text-muted">Approved and published infectious disease alerts by region.</p>
 
-<div class="alert alert-secondary">
-    <b>TODO (Efe)</b> - build this page by copying <code>Regions.razor</code>.<br />
-    Uses: PathoSignalContext.PublicRegionalAlerts (SQL view vw_PublicRegionalAlerts)<br />
-    Notes: Read-only list for residents: only approved + published alerts, no patient data.
+@if (error is not null)
+{
+    <div class="alert alert-danger">@error</div>
+}
+
+<div class="mb-3">
+    <input class="form-control" placeholder="Search by city, district or pathogen..."
+           @bind="search" @bind:event="oninput" @bind:after="LoadAsync" />
 </div>
+
+@if (alerts is null)
+{
+    <p>Loading...</p>
+}
+else if (alerts.Count == 0)
+{
+    <p>No public alerts at the moment.</p>
+}
+else
+{
+    <table class="table table-striped align-middle">
+        <thead>
+            <tr>
+                <th>City</th>
+                <th>District</th>
+                <th>Pathogen</th>
+                <th>Alert date</th>
+                <th>Cases (last 7 days)</th>
+                <th>Published</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var a in alerts)
+            {
+                <tr>
+                    <td>@a.City</td>
+                    <td>@a.District</td>
+                    <td>@a.PathogenName</td>
+                    <td>@a.AlertDate.ToString("dd.MM.yyyy")</td>
+                    <td>@a.CaseCount7Days</td>
+                    <td>@a.PublishedAt?.ToString("dd.MM.yyyy HH:mm")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p class="text-muted small">@alerts.Count alert(s)</p>
+}
+
+@code {
+    private List<PublicRegionalAlert>? alerts;
+    private string search = "";
+    private string? error;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+
+            var query = db.PublicRegionalAlerts.AsNoTracking().AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(search))
+                query = query.Where(a => a.City.Contains(search) || a.District.Contains(search) || a.PathogenName.Contains(search));
+
+            alerts = await query.OrderByDescending(a => a.PublishedAt).ToListAsync();
+            error = null;
+        }
+        catch (Exception ex)
+        {
+            alerts ??= new();
+            error = ex.Message;
+        }
+    }
+}
