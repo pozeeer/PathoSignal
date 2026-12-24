@@ -5,9 +5,8 @@ using PathoSignal.Models;
 namespace PathoSignal.Services;
 
 /// <summary>
-/// TODO (Yagmur): implement this service. Follow RegionService.cs exactly (same pattern, same method names).
-/// Do NOT rename the methods - the pages call them by these names.
-/// Business rule from our report for Create: a diagnosis is allowed only if every lab test of that visit is 'Completed' or 'Cancelled'; otherwise throw InvalidOperationException with a clear message.
+/// Business rule from our report: a diagnosis is allowed only if every lab test of that visit
+/// is 'Completed' or 'Cancelled'; otherwise InvalidOperationException with a clear message.
 /// </summary>
 public class DiagnosisService
 {
@@ -15,23 +14,74 @@ public class DiagnosisService
 
     public DiagnosisService(IDbContextFactory<PathoSignalContext> dbFactory) => _dbFactory = dbFactory;
 
-    /// <summary>LIST: Include(Visit).ThenInclude(Patient) and Include(Pathogen). Search by patient name or pathogen name. Order by DiagnosisDate DESC.</summary>
-    public Task<List<Diagnosis>> GetAllAsync(string? search = null)
-        => throw new NotImplementedException("TODO (Yagmur): DiagnosisService.GetAllAsync");
+    /// <summary>LIST: JOIN Visit -> Patient and Pathogen. Search by patient or pathogen name. Order by DiagnosisDate DESC.</summary>
+    public async Task<List<Diagnosis>> GetAllAsync(string? search = null)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
 
-    /// <summary>Single row by id (AsNoTracking, no Include needed - used by Edit forms).</summary>
-    public Task<Diagnosis?> GetByIdAsync(int id)
-        => throw new NotImplementedException("TODO (Yagmur): DiagnosisService.GetByIdAsync");
+        var query = db.Diagnoses.AsNoTracking()
+            .Include(d => d.Visit).ThenInclude(v => v!.Patient)
+            .Include(d => d.Pathogen)
+            .AsQueryable();
 
-    /// <summary>CREATE: db.Diagnoses.Add(item); await db.SaveChangesAsync();</summary>
-    public Task CreateAsync(Diagnosis item)
-        => throw new NotImplementedException("TODO (Yagmur): DiagnosisService.CreateAsync");
+        if (!string.IsNullOrWhiteSpace(search))
+            query = query.Where(d => d.Visit!.Patient!.FullName.Contains(search) || d.Pathogen!.PathogenName.Contains(search));
 
-    /// <summary>UPDATE: db.Entry(item).State = EntityState.Modified; await db.SaveChangesAsync();</summary>
-    public Task UpdateAsync(Diagnosis item)
-        => throw new NotImplementedException("TODO (Yagmur): DiagnosisService.UpdateAsync");
+        return await query.OrderByDescending(d => d.DiagnosisDate).ToListAsync();
+    }
 
-    /// <summary>DELETE (no cascade!): Block if the diagnosis has TreatmentPlans. Return null on success, otherwise an error message.</summary>
-    public Task<string?> DeleteAsync(int id)
-        => throw new NotImplementedException("TODO (Yagmur): DiagnosisService.DeleteAsync");
+    public async Task<Diagnosis?> GetByIdAsync(int id)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        return await db.Diagnoses.AsNoTracking().FirstOrDefaultAsync(d => d.DiagnosisID == id);
+    }
+
+    public async Task CreateAsync(Diagnosis item)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        await EnsureTestsFinishedAsync(db, item.VisitID);
+        db.Diagnoses.Add(item);
+        await db.SaveChangesAsync();
+    }
+
+    public async Task UpdateAsync(Diagnosis item)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+
+        // If the diagnosis is moved to another visit, the rule must hold for that visit too.
+        var oldVisitId = await db.Diagnoses.Where(d => d.DiagnosisID == item.DiagnosisID)
+            .Select(d => d.VisitID).FirstOrDefaultAsync();
+        if (oldVisitId != item.VisitID)
+            await EnsureTestsFinishedAsync(db, item.VisitID);
+
+        db.Entry(item).State = EntityState.Modified;
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>DELETE without cascade: blocked if the diagnosis has treatment plans.</summary>
+    public async Task<string?> DeleteAsync(int id)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+
+        if (await db.TreatmentPlans.AnyAsync(t => t.DiagnosisID == id))
+            return "This diagnosis cannot be deleted because it has treatment plans.";
+
+        var diagnosis = await db.Diagnoses.FindAsync(id);
+        if (diagnosis is null)
+            return "Diagnosis not found.";
+
+        db.Diagnoses.Remove(diagnosis);
+        await db.SaveChangesAsync();
+        return null;
+    }
+
+    private static async Task EnsureTestsFinishedAsync(PathoSignalContext db, int visitId)
+    {
+        int unfinished = await db.LabTests.CountAsync(t =>
+            t.VisitID == visitId && t.TestStatus != "Completed" && t.TestStatus != "Cancelled");
+
+        if (unfinished > 0)
+            throw new InvalidOperationException(
+                $"A diagnosis cannot be added yet: {unfinished} lab test(s) of visit #{visitId} are not completed.");
+    }
 }

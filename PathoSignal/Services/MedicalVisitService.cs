@@ -4,34 +4,68 @@ using PathoSignal.Models;
 
 namespace PathoSignal.Services;
 
-/// <summary>
-/// TODO (Yagmur): implement this service. Follow RegionService.cs exactly (same pattern, same method names).
-/// Do NOT rename the methods - the pages call them by these names.
-/// Rules are written on each method.
-/// </summary>
 public class MedicalVisitService
 {
     private readonly IDbContextFactory<PathoSignalContext> _dbFactory;
 
     public MedicalVisitService(IDbContextFactory<PathoSignalContext> dbFactory) => _dbFactory = dbFactory;
 
-    /// <summary>LIST: Include(Patient) and Include(Doctor). Search by patient or doctor name. Order by VisitDate DESC.</summary>
-    public Task<List<MedicalVisit>> GetAllAsync(string? search = null)
-        => throw new NotImplementedException("TODO (Yagmur): MedicalVisitService.GetAllAsync");
+    /// <summary>LIST: JOIN Patient and Doctor. Search by patient or doctor name. Order by VisitDate DESC.</summary>
+    public async Task<List<MedicalVisit>> GetAllAsync(string? search = null)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
 
-    /// <summary>Single row by id (AsNoTracking, no Include needed - used by Edit forms).</summary>
-    public Task<MedicalVisit?> GetByIdAsync(int id)
-        => throw new NotImplementedException("TODO (Yagmur): MedicalVisitService.GetByIdAsync");
+        var query = db.MedicalVisits.AsNoTracking()
+            .Include(v => v.Patient)
+            .Include(v => v.Doctor)
+            .AsQueryable();
 
-    /// <summary>CREATE: db.MedicalVisits.Add(item); await db.SaveChangesAsync();</summary>
-    public Task CreateAsync(MedicalVisit item)
-        => throw new NotImplementedException("TODO (Yagmur): MedicalVisitService.CreateAsync");
+        if (!string.IsNullOrWhiteSpace(search))
+            query = query.Where(v => v.Patient!.FullName.Contains(search) || v.Doctor!.FullName.Contains(search));
 
-    /// <summary>UPDATE: db.Entry(item).State = EntityState.Modified; await db.SaveChangesAsync();</summary>
-    public Task UpdateAsync(MedicalVisit item)
-        => throw new NotImplementedException("TODO (Yagmur): MedicalVisitService.UpdateAsync");
+        return await query.OrderByDescending(v => v.VisitDate).ToListAsync();
+    }
 
-    /// <summary>DELETE (no cascade!): Block if the visit has PatientSymptoms, LabTests or Diagnoses. Return null on success, otherwise an error message.</summary>
-    public Task<string?> DeleteAsync(int id)
-        => throw new NotImplementedException("TODO (Yagmur): MedicalVisitService.DeleteAsync");
+    public async Task<MedicalVisit?> GetByIdAsync(int id)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        return await db.MedicalVisits.AsNoTracking().FirstOrDefaultAsync(v => v.VisitID == id);
+    }
+
+    public async Task CreateAsync(MedicalVisit item)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        db.MedicalVisits.Add(item);
+        await db.SaveChangesAsync();
+    }
+
+    public async Task UpdateAsync(MedicalVisit item)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        db.Entry(item).State = EntityState.Modified;
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>DELETE without cascade: blocked if the visit has symptoms, lab tests or diagnoses.</summary>
+    public async Task<string?> DeleteAsync(int id)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+
+        if (await db.PatientSymptoms.AnyAsync(ps => ps.VisitID == id))
+            return "This visit cannot be deleted because it has recorded symptoms.";
+
+        if (await db.LabTests.AnyAsync(t => t.VisitID == id))
+            return "This visit cannot be deleted because it has lab tests.";
+
+        if (await db.Diagnoses.AnyAsync(d => d.VisitID == id))
+            return "This visit cannot be deleted because it has diagnoses.";
+
+        var visit = await db.MedicalVisits.FindAsync(id);
+        if (visit is null)
+            return "Visit not found.";
+
+        db.MedicalVisits.Remove(visit);
+        await db.SaveChangesAsync();
+        return null;
+    }
 }

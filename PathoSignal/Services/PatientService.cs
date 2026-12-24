@@ -4,34 +4,59 @@ using PathoSignal.Models;
 
 namespace PathoSignal.Services;
 
-/// <summary>
-/// TODO (Yagmur): implement this service. Follow RegionService.cs exactly (same pattern, same method names).
-/// Do NOT rename the methods - the pages call them by these names.
-/// Rules are written on each method.
-/// </summary>
 public class PatientService
 {
     private readonly IDbContextFactory<PathoSignalContext> _dbFactory;
 
     public PatientService(IDbContextFactory<PathoSignalContext> dbFactory) => _dbFactory = dbFactory;
 
-    /// <summary>LIST: Include(Region). Search by FullName. Order by FullName.</summary>
-    public Task<List<Patient>> GetAllAsync(string? search = null)
-        => throw new NotImplementedException("TODO (Yagmur): PatientService.GetAllAsync");
+    /// <summary>LIST: Include(Region) (JOIN). Search by FullName. Order by FullName.</summary>
+    public async Task<List<Patient>> GetAllAsync(string? search = null)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
 
-    /// <summary>Single row by id (AsNoTracking, no Include needed - used by Edit forms).</summary>
-    public Task<Patient?> GetByIdAsync(int id)
-        => throw new NotImplementedException("TODO (Yagmur): PatientService.GetByIdAsync");
+        var query = db.Patients.AsNoTracking().Include(p => p.Region).AsQueryable();
 
-    /// <summary>CREATE: db.Patients.Add(item); await db.SaveChangesAsync();</summary>
-    public Task CreateAsync(Patient item)
-        => throw new NotImplementedException("TODO (Yagmur): PatientService.CreateAsync");
+        if (!string.IsNullOrWhiteSpace(search))
+            query = query.Where(p => p.FullName.Contains(search));
 
-    /// <summary>UPDATE: db.Entry(item).State = EntityState.Modified; await db.SaveChangesAsync();</summary>
-    public Task UpdateAsync(Patient item)
-        => throw new NotImplementedException("TODO (Yagmur): PatientService.UpdateAsync");
+        return await query.OrderBy(p => p.FullName).ToListAsync();
+    }
 
-    /// <summary>DELETE (no cascade!): Block (return a message) if the patient has MedicalVisits. Return null on success, otherwise an error message.</summary>
-    public Task<string?> DeleteAsync(int id)
-        => throw new NotImplementedException("TODO (Yagmur): PatientService.DeleteAsync");
+    public async Task<Patient?> GetByIdAsync(int id)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        return await db.Patients.AsNoTracking().FirstOrDefaultAsync(p => p.PatientID == id);
+    }
+
+    public async Task CreateAsync(Patient item)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        db.Patients.Add(item);
+        await db.SaveChangesAsync();
+    }
+
+    public async Task UpdateAsync(Patient item)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+        db.Entry(item).State = EntityState.Modified;
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>DELETE without cascade: blocked if the patient has medical visits.</summary>
+    public async Task<string?> DeleteAsync(int id)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync();
+
+        if (await db.MedicalVisits.AnyAsync(v => v.PatientID == id))
+            return "This patient cannot be deleted because they have medical visits.";
+
+        var patient = await db.Patients.FindAsync(id);
+        if (patient is null)
+            return "Patient not found.";
+
+        db.Patients.Remove(patient);
+        await db.SaveChangesAsync();
+        return null;
+    }
 }
